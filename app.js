@@ -10,7 +10,7 @@ const percent=c=>Number.isFinite(c.pct)?num(c.pct,true)+'%':'—'
 function el(tag,str,css=''){
  const e=document.createElement(tag);e.textContent=str;e.className=css;return e
 }
-let portfolio,initial,feed,keys,selected=0,sort=3,dir=-1,timer
+let portfolio,initial,feed,feedKey,selected=0,sort=3,dir=-1,timer
 async function decode(name,k){
  const res=await fetch(name+'.bin',{cache:'no-store'})
  if(!res.ok)throw Error('Nie udało się pobrać danych.')
@@ -131,6 +131,7 @@ function showLifetime(rows){
  }))
 }
 function render(){
+ saveView()
  const fixed=$('mode').value==='fixed'
  const {today,lines,total,periods,balance,missing}=compute(portfolio,feed,fixed)
  const all=lifetime(portfolio,total,lines)
@@ -199,14 +200,106 @@ function render(){
  }))
 }
 
-function idle(){
+const slot='portfel-xtb:session',timeout=15*60*1000
+let expires=0,revision=0
+function forget(){
+ revision++
  clearTimeout(timer)
- if(keys)timer=setTimeout(()=>location.reload(),15*60*1000)
+ try{sessionStorage.removeItem(slot);sessionStorage.removeItem(slot+':until')}catch{}
+ try{history.replaceState(null,'')}catch{}
 }
-for(const ev of ['pointerdown','keydown','scroll'])addEventListener(ev,idle)
+function lock(){
+ feedKey=null
+ $('dash').hidden=true
+ forget()
+ location.reload()
+}
+function checkExpiry(){
+ if(!feedKey)return
+ clearTimeout(timer)
+ const left=expires-Date.now()
+ if(left<=0)lock()
+ else timer=setTimeout(checkExpiry,left)
+}
+function idle(){
+ if(!feedKey)return
+ if(Date.now()>=expires)return lock()
+ expires=Date.now()+timeout
+ try{sessionStorage.setItem(slot+':until',String(expires))}catch{}
+ checkExpiry()
+}
+// Only keep the encrypted snapshot in sessionStorage. The wrapping key belongs
+// to this history entry. The original portfolio key is never saved.
+async function saveSession(){
+ const ticket=++revision
+ try{
+  sessionStorage.removeItem(slot)
+  const raw=crypto.getRandomValues(new Uint8Array(32))
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt'])
+  const payload=JSON.stringify({initial,imported:portfolio===initial?null:portfolio,feedKey})
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(payload)))
+  if(ticket!==revision||!feedKey)return
+  let binary=''
+  for(let i=0;i<encrypted.length;i+=8192)binary+=String.fromCharCode(...encrypted.subarray(i,i+8192))
+  history.replaceState({raw,iv},'')
+  saveView()
+  sessionStorage.setItem(slot,btoa(binary))
+  sessionStorage.setItem(slot+':until',String(expires))
+ }catch{
+  if(ticket===revision)$('error').textContent='Przeglądarka nie zapisała sesji. Po odświeżeniu wybierz klucz ponownie.'
+ }
+}
+function showDashboard(){
+ render()
+ $('gate').hidden=true;$('lock').hidden=$('dash').hidden=false;$('error').textContent=''
+ checkExpiry()
+}
+async function restore(){
+ try{
+  const state=history.state
+  expires=Number(sessionStorage.getItem(slot+':until'))
+  if(!state?.raw||!(expires>Date.now())||performance.getEntriesByType('navigation')[0]?.type!=='reload')return forget()
+  $('unlock').disabled=true
+  $('unlock').textContent='Przywracanie sesji…'
+  const cipher=Uint8Array.from(atob(sessionStorage.getItem(slot)),c=>c.charCodeAt(0))
+  const key=await crypto.subtle.importKey('raw',state.raw,'AES-GCM',false,['decrypt'])
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:state.iv},key,cipher)
+  const saved=JSON.parse(new TextDecoder().decode(plain))
+  feed=await decode('prices',saved.feedKey)
+  if(Date.now()>=expires)return forget()
+  initial=saved.initial;portfolio=saved.imported||initial;feedKey=saved.feedKey
+  if(state.view){
+   const v=state.view
+   selected=v.selected;sort=v.sort;dir=v.dir;lifeSort=v.lifeSort;lifeDir=v.lifeDir
+   $('mode').value=v.mode;$('search').value=v.query;$('details').open=v.open
+  }
+  showDashboard()
+ }catch{
+  feedKey=null;forget()
+  $('error').textContent='Nie udało się przywrócić sesji. Wybierz klucz ponownie.'
+ }finally{
+  $('unlock').disabled=false
+  $('unlock').textContent='Wybierz klucz  →'
+ }
+}
+function saveView(){
+ if(!feedKey||!history.state?.raw)return
+ const view={selected,sort,dir,lifeSort,lifeDir,mode:$('mode').value,query:$('search').value,open:$('details').open}
+ try{history.replaceState({...history.state,view},'')}catch{}
+}
+$('details').querySelector('summary').onclick=e=>{
+ e.preventDefault()
+ $('details').open=!$('details').open
+ saveView()
+}
+addEventListener('pagehide',()=>{$('dash').hidden=true})
+addEventListener('pageshow',e=>{if(e.persisted)lock()})
+document.addEventListener('visibilitychange',checkExpiry)
+for(const ev of ['pointerdown','keydown','wheel','touchstart'])addEventListener(ev,idle)
 $('unlock').onclick=()=>$('key').click()
 $('upload').onclick=()=>$('file').click()
-$('lock').onclick=()=>location.reload()
+$('lock').onclick=lock
 $('key').onchange=async e=>{
  const f=e.target.files[0];e.target.value=''
  if(!f)return
@@ -214,8 +307,9 @@ $('key').onchange=async e=>{
   if(f.size>500)throw Error()
   const k=JSON.parse(await f.text())
   ;[initial,feed]=await Promise.all([decode('start',k[0]),decode('prices',k[1])])
-  portfolio=initial;keys=k;render();idle()
-  $('gate').hidden=true;$('lock').hidden=$('dash').hidden=false;$('error').textContent=''
+  portfolio=initial;feedKey=k[1];expires=Date.now()+timeout
+  showDashboard()
+  await saveSession()
  }catch{$('error').textContent='Nie można odblokować. Sprawdź plik Portfel.key i połączenie.'}
 }
 $('file').onchange=async e=>{
@@ -224,11 +318,13 @@ $('file').onchange=async e=>{
  const prev=portfolio
  try{
   portfolio=await readXtb(f);$('search').value='';render();$('error').textContent=''
+  await saveSession()
  }catch(err){portfolio=prev;render();$('error').textContent='Import odrzucony. '+err.message}
 }
 $('reload').onclick=async()=>{
- try{feed=await decode('prices',keys[1]);render();$('error').textContent=''}
+ try{feed=await decode('prices',feedKey);render();$('error').textContent=''}
  catch{$('error').textContent='Nie udało się odświeżyć notowań.'}
 }
 $('mode').onchange=$('search').oninput=render
-$('reset').onclick=()=>{portfolio=initial;$('search').value='';render()}
+$('reset').onclick=()=>{portfolio=initial;$('search').value='';render();saveSession()}
+restore()

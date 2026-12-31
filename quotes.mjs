@@ -13,7 +13,7 @@ async function quote(symbol){
  if(!/^[A-Z0-9.=-]{1,24}$/.test(ticker))return
  for(const host of ['query1','query2']){
   try{
-   const url='https://'+host+'.finance.yahoo.com/v8/finance/chart/'+ticker+'?interval=1d&range=2y&events=splits'
+   const url='https://'+host+'.finance.yahoo.com/v8/finance/chart/'+ticker+'?interval=1d&range=5y&events=splits'
    const r=await fetch(url,{headers:{'user-agent':'Mozilla/5.0'},signal:AbortSignal.timeout(12000)})
    if(!r.ok)throw Error()
    const {meta,timestamp,indicators,events}= (await r.json()).chart.result[0]

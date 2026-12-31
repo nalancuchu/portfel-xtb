@@ -28,7 +28,7 @@ jobs:
         run: |
           node positions.test.cjs
           mkdir site
-          cp style.css app.js import.js start.bin prices.bin site/
+          cp style.css app.js import.js charts.js start.bin prices.bin site/
           version="${GITHUB_SHA:0:8}"
           sed "s/__BUILD__/$version/g" index.html > site/index.html
           echo "$version" > site/build.txt

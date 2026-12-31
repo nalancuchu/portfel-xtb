@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Saldo · Mój portfel</title><link rel="stylesheet" href="style.css?v=__BUILD__">
-<script defer src="import.js?v=__BUILD__"></script><script defer src="app.js?v=__BUILD__"></script></head>
+<script defer src="import.js?v=__BUILD__"></script><script defer src="charts.js?v=__BUILD__"></script><script defer src="app.js?v=__BUILD__"></script></head>
 <body><header><strong><i>◒</i> Saldo</strong><small>USD · Wersja <span id="build">__BUILD__</span></small><button id="lock" hidden>Zablokuj</button></header>
 <div class="line"><button class="primary" id="update" hidden>Wczytaj nową wersję aplikacji</button></div>
 <main><div id="gate">
@@ -21,6 +21,18 @@
 <details id="details"><summary>Szczegóły wyniku</summary>
 <hr><div id="breakdown"></div><p id="method"></p>
 </details></section>
+<div class="charts">
+<section class="plot">
+<div class="line"><h3>Historia portfela</h3><select id="window" aria-label="Zakres wykresu"><option value="0">1 dzień</option><option value="1">3 dni</option><option value="2">Tydzień</option><option value="3">Miesiąc</option><option value="4" selected>Rok</option><option value="5">Od początku</option></select></div>
+<div class="toggle"><button id="net" aria-pressed="true">Bez wpłat</button><button id="gross" aria-pressed="false">Z wpłatami</button></div>
+<div class="line"><span id="metric"></span><b id="point"></b></div>
+<canvas id="trend" tabindex="0" aria-label="Historia portfela w USD. Strzałki w lewo i prawo zmieniają sesję."></canvas>
+<p id="chartNote"></p></section>
+<section class="plot">
+<div class="line"><h3>Skład portfela</h3><small id="asof"></small></div>
+<div class="allocation"><canvas id="ring" aria-label="Udziały w portfelu. Pełne zestawienie obok."></canvas><div id="legend" aria-label="Udziały w portfelu"></div></div>
+<p id="weights"></p></section>
+</div>
 <div class="line"><h3 id="count"></h3><input type="search" id="search" placeholder="Szukaj spółki" aria-label="Szukaj spółki"></div>
 <p>Kliknij kwotę lub procent wyniku, aby zobaczyć jego składniki.</p>
 <div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>

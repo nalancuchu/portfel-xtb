@@ -12,7 +12,7 @@ function el(tag,str,css=''){
 }
 let portfolio,initial,feed,feedKey,selected=0,sort=3,dir=-1,timer
 async function decode(name,k){
- const res=await fetch(name+'.bin'+(name==='start'?'?v='+$('build').textContent:''),{cache:'no-store'})
+ const res=await fetch(name+'.bin?v='+$('build').textContent,{cache:'no-store'})
  if(!res.ok)throw Error('Nie udało się pobrać danych.')
  const raw=new Uint8Array(await res.arrayBuffer())
  const bytes=Uint8Array.from(atob(k),x=>x.charCodeAt(0))
@@ -28,7 +28,7 @@ function back(day,months,days=0){
  d.setUTCDate(Math.min(end.getUTCDate(),original)-days)
  return d.toISOString().slice(0,10)
 }
-function compute(p,feed,fixed){
+function valuation(p,feed,fixed){
  const {data}=feed
  const calendar=[...new Set(Object.keys(data).filter(s=>s.endsWith('.US')).flatMap(s=>Object.keys(data[s].prices)))].sort()
  const today=calendar.at(-1)
@@ -37,8 +37,9 @@ function compute(p,feed,fixed){
  const missing=new Set()
  function price(s,d){
   const q=data[s]
-  const k=q&&Object.keys(q.prices).sort().findLast(x=>x<=d)
-  if(!k||k<back(d,0,6)||(d===today&&s.endsWith('.US')&&d!==k)){missing.add(s);return NaN}
+  let k=d
+  for(let i=1;q&&!q.prices[k]&&i<=6;i++)k=back(d,0,i)
+  if(!q?.prices[k]||(d===today&&s.endsWith('.US')&&d!==k)){missing.add(s);return NaN}
   const rate=q.currency==='USD'?1:q.currency==='GBp'?price('GBP',d)/100:['EUR','GBP','SEK'].includes(q.currency)?price(q.currency,d):NaN
   if(!Number.isFinite(rate))missing.add(s)
   return q.prices[k]*rate
@@ -53,6 +54,22 @@ function compute(p,feed,fixed){
   return a
  }
  const cash=d=>sum(p.flows.filter(([t])=>t<=d).map(f=>f[1]))
+ return {calendar,today,dates,price,amounts,cash,missing}
+}
+function historySeries(p,feed){
+ const {calendar,today,dates,price,amounts,cash}=valuation(p,feed,false)
+ const first=p.flows.reduce((d,[t])=>t<d?t:d,p.date)
+ const transfers=p.flows.filter(f=>f[2])
+ const points=calendar.filter(d=>d>=first).map(d=>{
+  const asOf=d===today?p.date:d
+  const value=cash(asOf)+sum(Object.entries(amounts(asOf)).map(([s,n])=>n*price(s,d)))
+  const net=sum(transfers.filter(([t])=>t<=asOf).map(f=>f[1]))
+  return {d,value,profit:value-net}
+ })
+ return {points,dates,first,truncated:first<calendar[0]}
+}
+function compute(p,feed,fixed){
+ const {today,dates,price,amounts,cash,missing}=valuation(p,feed,fixed)
  const balance=cash(p.date)
  const now=amounts(p.date)
  const lines=Object.entries(now).map(([s,qty])=>({s,name:p.positions[s]?.name||s,qty,px:price(s,today),value:qty*price(s,today),changes:[]}))
@@ -225,6 +242,7 @@ function render(){
  saveView()
  const fixed=$('mode').value==='fixed'
  const {today,lines,total,periods,balance,missing}=compute(portfolio,feed,fixed)
+ renderCharts(portfolio,feed,lines,balance,total,today)
  const all=lifetime(portfolio,total,lines)
  periods.push(all)
  const c=periods[selected]
@@ -371,6 +389,9 @@ async function restore(){
    const v=state.view
    selected=v.selected;sort=v.sort;dir=v.dir;lifeSort=v.lifeSort;lifeDir=v.lifeDir
    $('mode').value=v.mode;$('search').value=v.query;$('details').open=v.open
+   $('window').value=v.range??'4'
+   $('gross').setAttribute('aria-pressed',String(!!v.gross))
+   $('net').setAttribute('aria-pressed',String(!v.gross))
   }
   showDashboard()
  }catch{
@@ -384,6 +405,8 @@ async function restore(){
 function saveView(){
  if(!feedKey||!history.state?.raw)return
  const view={selected,sort,dir,lifeSort,lifeDir,mode:$('mode').value,query:$('search').value,open:$('details').open}
+ view.range=$('window').value
+ view.gross=$('gross').getAttribute('aria-pressed')==='true'
  try{history.replaceState({...history.state,view},'')}catch{}
 }
 $('details').querySelector('summary').onclick=e=>{

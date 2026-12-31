@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Saldo · Mój portfel</title><link rel="stylesheet" href="style.css">
+<script defer src="import.js"></script><script defer src="app.js"></script></head>
+<body><header><strong><i>◒</i> Saldo</strong><small>PORTFEL &nbsp; / &nbsp; USD</small><button id="lock" hidden>Zablokuj</button></header>
+<main><div id="gate">
+<svg viewBox="0 0 360 112" aria-hidden="true"><g fill="none" stroke="#61ddae" stroke-width="2"><path d="M0 94 48 72 77 80 119 51 149 64 198 25 245 46 298 11 360 30"/><path opacity=".4" d="M0 99 48 86 77 95 119 70 149 84 198 50 245 65 298 38 360 55"/><path opacity=".2" d="M0 106 48 96 77 107 119 90 149 100 198 76 245 87 298 62 360 77"/></g></svg>
+<small>PRYWATNY DOSTĘP</small><h1>Twój portfel</h1>
+<p>Wybierz plik <b>Portfel.key</b>, aby odszyfrować dane w tej przeglądarce. Klucz zostaje na urządzeniu.</p>
+<button class="primary" id="unlock">Wybierz klucz &nbsp; →</button></div>
+<input hidden id="key" type="file"><input hidden id="file" type="file" accept=".xlsx">
+<p role="alert" id="error"></p>
+<div id="dash" hidden>
+<div class="line"><h1>Mój portfel</h1><div><button id="reload">↻ Odśwież</button> <button id="upload" class="primary">↑ Importuj XLSX</button></div></div>
+<p id="info"></p><p id="warn"></p>
+<section class="hero"><div class="line"><small>WARTOŚĆ RACHUNKU · USD</small><select id="mode"><option value="actual">Historyczny skład</option><option value="fixed">Stały skład z eksportu</option></select></div>
+<h2 id="total"></h2><div id="sum"></div><div id="periods"></div><p id="notes"></p></section>
+<div class="line"><h3 id="count"></h3><input type="search" id="search" placeholder="Szukaj spółki" aria-label="Szukaj spółki"></div>
+<div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<details><summary>Jak liczymy zmiany i odświeżamy dane?</summary>
+<p>Historia uwzględnia otwarte i sprzedane partie oraz saldo wszystkich operacji od początku rachunku. Zmiana obejmuje wpłaty i wypłaty. Po dacie eksportu zakładamy brak transakcji. Stały skład pokazuje wyłącznie wpływ zmian cen na ostatnie ilości, z niezmienioną gotówką, bez dywidend.</p>
+<p>1 i 3 dni oznaczają sesje USA. Dla tygodnia, miesiąca i roku bierzemy ostatnie zamknięcie do wybranej daty. Przy zerowej wartości początkowej pokazujemy tylko kwotę. Daty operacji wg raportu UTC. Wyceny są szacunkowe, zwłaszcza dla przewalutowań, splitów i niepełnej historii.</p>
+<p>Źródło kursów — Yahoo Finance. Aktualizacje w dni robocze co ok. 30 min w godzinach sesji USA. Przycisk odśwież pobiera ostatnią dostępną paczkę. Importuj pełną historię USD w formacie XTB. Nowy import działa do zablokowania strony. Klucz i arkusz pozostają w pamięci karty.</p>
+<button id="reset">Wróć do eksportu startowego</button></details>
+</div></main></body></html>

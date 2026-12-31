@@ -1,0 +1,147 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const labels=['1 dzień','3 dni','Tydzień','Miesiąc','Rok']
+const num=(n,signed=false,digits=2)=>Number.isFinite(n)?n.toLocaleString('pl-PL',{minimumFractionDigits:digits,maximumFractionDigits:digits,signDisplay:signed?'exceptZero':'auto'}):'—'
+const color=n=>n>0?'up':n<0?'down':''
+const fmt=d=>d?.split('-').reverse().join('.')||'—'
+const sum=a=>a.reduce((s,n)=>s+n,0)
+const change=(v,base)=>({delta:v-base,pct:base>0?(v/base-1)*100:NaN})
+const percent=c=>Number.isFinite(c.pct)?num(c.pct,true)+'%':'—'
+function el(tag,str,css=''){
+ const e=document.createElement(tag);e.textContent=str;e.className=css;return e
+}
+let portfolio,initial,feed,keys,selected=0,sort=3,dir=-1,timer
+async function decode(name,k){
+ const res=await fetch(name+'.bin',{cache:'no-store'})
+ if(!res.ok)throw Error('Nie udało się pobrać danych.')
+ const raw=new Uint8Array(await res.arrayBuffer())
+ const bytes=Uint8Array.from(atob(k),x=>x.charCodeAt(0))
+ const secret=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},secret,raw.slice(12))
+ return JSON.parse(new TextDecoder().decode(plain))
+}
+function back(day,months,days=0){
+ const d=new Date(day)
+ const original=d.getUTCDate()
+ d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-months)
+ const end=new Date(d);end.setUTCMonth(end.getUTCMonth()+1,0)
+ d.setUTCDate(Math.min(end.getUTCDate(),original)-days)
+ return d.toISOString().slice(0,10)
+}
+function compute(p,feed,fixed){
+ const {data}=feed
+ const calendar=[...new Set(Object.keys(data).filter(s=>s.endsWith('.US')).flatMap(s=>Object.keys(data[s].prices)))].sort()
+ const today=calendar.at(-1)
+ if(!today)throw Error('Brak sesji USA.')
+ const dates=[calendar.at(-2),calendar.at(-4),...[back(today,0,7),back(today,1),back(today,12)].map(d=>calendar.findLast(x=>x<=d))]
+ const missing=new Set()
+ function price(s,d){
+  const q=data[s]
+  const k=q&&Object.keys(q.prices).sort().findLast(x=>x<=d)
+  if(!k||k<back(d,0,6)||(d===today&&s.endsWith('.US')&&d!==k)){missing.add(s);return NaN}
+  const rate=q.currency==='USD'?1:q.currency==='GBp'?price('GBP',d)/100:['EUR','GBP','SEK'].includes(q.currency)?price(q.currency,d):NaN
+  if(!Number.isFinite(rate))missing.add(s)
+  return q.prices[k]*rate
+ }
+ function amounts(d){
+  const a={}
+  for(const [s,n,start,end] of p.lots){
+   if(!fixed&&(start>d||end&&end<=d)||fixed&&end)continue
+   const splits=(data[s]?.splits||[]).filter(([date])=>date>(end||p.date)).reduce((m,[,r])=>m*r,1)
+   a[s]=(a[s]||0)+n*splits
+  }
+  return a
+ }
+ const cash=(d,external=false)=>sum(p.flows.filter(([t,,ext])=>t<=d&&(!external||ext)).map(f=>f[1]))
+ const balance=cash(p.date)
+ const now=amounts(p.date)
+ const lines=Object.entries(now).map(([s,qty])=>({s,name:p.positions[s]?.name||s,qty,px:price(s,today),value:qty*price(s,today),changes:[]}))
+ const total=balance+sum(lines.map(l=>l.value))
+ if(!fixed)for(const s of new Set(dates.flatMap(d=>Object.keys(amounts(d)))))if(!now[s])lines.push({s,name:'Sprzedane',qty:0,px:NaN,value:0,changes:[]})
+ const periods=dates.map(d=>{
+  const past=amounts(d)
+  const base=(fixed?balance:cash(d))+sum(Object.entries(past).map(([s,n])=>n*price(s,d)))
+  for(const l of lines)l.changes.push(change(l.value,past[l.s]?past[l.s]*price(l.s,d):0))
+  return {...change(total,base),d,base,external:fixed?0:cash(p.date,true)-cash(d,true)}
+ })
+ return {today,lines,total,periods,balance,missing}
+}
+function render(){
+ const fixed=$('mode').value==='fixed'
+ const {today,lines,total,periods,balance,missing}=compute(portfolio,feed,fixed)
+ const c=periods[selected]
+ $('total').textContent=num(total)+' USD'
+ $('sum').className=color(c.delta)
+ $('sum').textContent=num(c.delta,true)+' USD  ·  '+percent(c)+'  od '+fmt(c.d)
+ $('info').textContent='Eksport '+fmt(portfolio.date)+'   ·   Sesja USA '+fmt(today)+'   ·   Pobrano '+new Date(feed.stamp).toLocaleString('pl-PL')
+ const issues=[]
+ if(Date.now()-feed.stamp>36*3600000||today<back(new Date().toISOString().slice(0,10),0,4))issues.push('Notowania mogą być nieaktualne.')
+ if(portfolio.date>new Date(feed.stamp).toISOString().slice(0,10))issues.push('Eksport jest nowszy niż pobrana paczka.')
+ if(!fixed&&portfolio.date<today)issues.push('Od '+fmt(portfolio.date)+' przyjmujemy brak transakcji. Zaimportuj nowszy raport, jeśli skład się zmienił.')
+ if(missing.size)issues.push('Niepełne notowania — '+[...missing].join(', ')+'. Brakujące wyceny oznaczono kreską. Nowe symbole dodaj do sekretu SYMBOLS na GitHubie.')
+ $('warn').textContent=issues.join(' ')
+ $('notes').textContent='Gotówka '+num(balance)+' USD   ·   '+(fixed?'Zmiana cen przy stałej liczbie akcji.':'Przepływy zewnętrzne '+num(c.external,true)+' USD   ·   Zmiana po ich odjęciu '+num(c.delta-c.external,true)+' USD')
+ $('periods').replaceChildren(...periods.map((v,i)=>{
+  const btn=el('button',labels[i],i===selected?'active':'')
+  btn.append(el('b',percent(v),color(v.delta)),el('span',num(v.delta,true)+' USD'))
+  btn.onclick=()=>{selected=i;render()}
+  return btn
+ }))
+ $('count').textContent='Pozycje ('+lines.filter(l=>l.qty).length+' otwartych)'
+ const h=el('tr','')
+ ;['Instrument','Liczba','Kurs $','Wartość $',...labels].forEach((label,i)=>{
+  const th=el('th',label+(sort===i?(dir>0?' ↑':' ↓'):''),i===selected+4?'selected':'')
+  th.onclick=()=>{dir=sort===i?-dir:-1;sort=i;render()}
+  h.append(th)
+ })
+ $('head').replaceChildren(h)
+ const val=l=>[l.s,l.qty,l.px,l.value,...l.changes.map(v=>v.delta)][sort]
+ lines.sort((a,b)=>dir*(sort===0?val(a).localeCompare(val(b)):((val(a)||0)-(val(b)||0))))
+ const query=$('search').value.toLowerCase().trim()
+ $('rows').replaceChildren(...lines.filter(l=>(l.s+' '+l.name).toLowerCase().includes(query)).map(l=>{
+  const row=el('tr',''),title=el('td',l.s)
+  title.append(el('span',l.name))
+  row.append(title,el('td',l.qty.toLocaleString('pl-PL',{maximumFractionDigits:6})),el('td',num(l.px)),el('td',num(l.value)))
+  l.changes.forEach((v,i)=>{
+   const td=el('td',percent(v),color(v.delta)+(i===selected?' selected':''))
+   td.append(el('span',num(v.delta,true)+' $'))
+   td.title=fmt(periods[i].d)
+   row.append(td)
+  })
+  return row
+ }))
+}
+
+function idle(){
+ clearTimeout(timer)
+ if(keys)timer=setTimeout(()=>location.reload(),15*60*1000)
+}
+for(const ev of ['pointerdown','keydown','scroll'])addEventListener(ev,idle)
+$('unlock').onclick=()=>$('key').click()
+$('upload').onclick=()=>$('file').click()
+$('lock').onclick=()=>location.reload()
+$('key').onchange=async e=>{
+ const f=e.target.files[0];e.target.value=''
+ if(!f)return
+ try{
+  if(f.size>500)throw Error()
+  const k=JSON.parse(await f.text())
+  ;[initial,feed]=await Promise.all([decode('start',k[0]),decode('prices',k[1])])
+  portfolio=initial;keys=k;render();idle()
+  $('gate').hidden=true;$('lock').hidden=$('dash').hidden=false;$('error').textContent=''
+ }catch{$('error').textContent='Nie można odblokować. Sprawdź plik Portfel.key i połączenie.'}
+}
+$('file').onchange=async e=>{
+ const f=e.target.files[0];e.target.value=''
+ if(!f)return
+ const prev=portfolio
+ try{
+  portfolio=await readXtb(f);$('search').value='';render();$('error').textContent=''
+ }catch(err){portfolio=prev;render();$('error').textContent='Import odrzucony. '+err.message}
+}
+$('reload').onclick=async()=>{
+ try{feed=await decode('prices',keys[1]);render();$('error').textContent=''}
+ catch{$('error').textContent='Nie udało się odświeżyć notowań.'}
+}
+$('mode').onchange=$('search').oninput=render
+$('reset').onclick=()=>{portfolio=initial;$('search').value='';render()}

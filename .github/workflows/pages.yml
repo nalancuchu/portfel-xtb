@@ -1,0 +1,31 @@
+name: Portfel
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '9,39 13-21 * * 1-5'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: github.event_name != 'push'
+        env:
+          SYMBOLS: ${{ secrets.SYMBOLS }}
+          FEED_KEY: ${{ secrets.FEED_KEY }}
+        run: node quotes.mjs
+      - run: mkdir site && cp index.html style.css app.js import.js start.bin prices.bin site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

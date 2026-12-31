@@ -1,0 +1,6 @@
+*.xlsx
+*.key
+.DS_Store
+*.log
+node_modules/
+.local/

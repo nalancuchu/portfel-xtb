@@ -66,7 +66,9 @@ async function readXtb(file){
   const s=r[2]
   if(!/^[A-Z0-9.-]+\.US$/.test(s)||r[3]&&!['STOCK','ETF'].includes(r[3])||!(+r[5]>0))throw Error('Obsługiwane są otwarte akcje i ETF z rynku USA.')
   if(!r[4]){
-   const a=positions[s]??={name:r[1],qty:0,value:0}
+   if(r[13]==null||r[13]===''||!Number.isFinite(+r[13]))throw Error('Brak wyniku netto '+s)
+   const a=positions[s]??={name:r[1],qty:0,value:0,cost:0}
+   a.cost+=+r[6]-Number(r[13])
    a.qty+=+r[5];a.value+=+r[6]
   }else if(r[4]==='BUY')lots.push([s,+r[5],day(r[9]),null])
   else throw Error('Nieobsługiwany typ pozycji.')
@@ -82,7 +84,7 @@ async function readXtb(file){
  }
  for(const r of body(cash,'Amount',5)){
   if(!Number.isFinite(+r[5]))throw Error('Błędna operacja.')
-  flows.push([day(r[4]),+r[5],/deposit|withdrawal/i.test(r[0])])
+  flows.push([day(r[4]),+r[5],/deposit|withdrawal/i.test(r[0]),r[2]||null,/purchase/i.test(r[0])])
  }
  const balance=+cash.find(r=>r[0]==='Total')?.[5]
  if(!(Math.abs(flows.reduce((v,f)=>v+f[1],0)-balance)<.01))throw Error('Niezgodne saldo operacji.')

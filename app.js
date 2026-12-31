@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
-const labels=['1 dzień','3 dni','Tydzień','Miesiąc','Rok']
+const labels=['1 dzień','3 dni','Tydzień','Miesiąc','Rok','Od początku']
 const num=(n,signed=false,digits=2)=>Number.isFinite(n)?n.toLocaleString('pl-PL',{minimumFractionDigits:digits,maximumFractionDigits:digits,signDisplay:signed?'exceptZero':'auto'}):'—'
 const color=n=>n>0?'up':n<0?'down':''
 const fmt=d=>d?.split('-').reverse().join('.')||'—'
@@ -66,10 +66,69 @@ function compute(p,feed,fixed){
  })
  return {today,lines,total,periods,balance,missing}
 }
+function lifetime(p,total,lines){
+ const bySymbol=new Map(lines.filter(l=>l.qty).map(l=>[l.s,{...l}]))
+ let deposits=0,net=0,first
+ for(const [d,amount,external,s,buy] of p.flows){
+  if(!first||d<first)first=d
+  if(external){
+   net+=amount
+   if(amount>0)deposits+=amount
+   continue
+  }
+  if(!s)continue
+  if(!bySymbol.has(s))bySymbol.set(s,{s,name:'Sprzedane',qty:0,value:0})
+  const l=bySymbol.get(s)
+  l.cash=(l.cash??0)+amount
+  if(buy){
+   l.paid=(l.paid??0)-amount
+   if(!l.first||d<l.first)l.first=d
+  }
+ }
+ for(const l of bySymbol.values()){
+  l.cost=p.positions[l.s]?.cost
+  l.open=change(l.value,l.cost)
+  l.profit=change(l.value+l.cash+l.paid,l.paid)
+ }
+ return {d:first,delta:total-net,pct:deposits>0?(total-net)/deposits*100:NaN,net,deposits,rows:[...bySymbol.values()]}
+}
+function resultCell(v){
+ const cell=el('td',num(v.delta,true)+' $',color(v.delta))
+ cell.append(el('span',percent(v)))
+ return cell
+}
+let lifeSort=1,lifeDir=-1
+function showLifetime(rows){
+ const header=el('tr','')
+ const columns=['Instrument','Wynik łącznie','Otwarte partie','Pierwszy zakup','Wartość $','Koszt otwartych $','Suma zakupów $']
+ columns.forEach((name,i)=>{
+  const th=el('th',name+(lifeSort===i?(lifeDir===1?' ↑':' ↓'):''))
+  th.onclick=()=>{lifeDir=lifeSort===i?-lifeDir:-1;lifeSort=i;render()}
+  header.append(th)
+ })
+ $('head').replaceChildren(header)
+ const value=l=>[l.s,l.profit.delta,l.open.delta,l.first,l.value,l.cost,l.paid][lifeSort]
+ const valid=x=>typeof x==='string'||Number.isFinite(x)
+ rows.sort((a,b)=>{
+  const x=value(a),y=value(b)
+  if(!valid(x)||!valid(y))return Number(valid(y))-Number(valid(x))
+  return lifeDir*(x>y?1:x<y?-1:0)
+ })
+ const query=$('search').value.toLowerCase().trim()
+ $('rows').replaceChildren(...rows.filter(l=>(l.s+' '+l.name).toLowerCase().includes(query)).map(l=>{
+  const row=el('tr',''),title=el('td',l.s)
+  title.append(el('span',l.name))
+  row.append(title,resultCell(l.profit),l.qty?resultCell(l.open):el('td','—'),el('td',fmt(l.first)),el('td',num(l.value)),el('td',num(l.cost)),el('td',num(l.paid)))
+  return row
+ }))
+}
 function render(){
  const fixed=$('mode').value==='fixed'
  const {today,lines,total,periods,balance,missing}=compute(portfolio,feed,fixed)
+ const all=lifetime(portfolio,total,lines)
+ periods.push(all)
  const c=periods[selected]
+ $('mode').hidden=c===all
  $('total').textContent=num(total)+' USD'
  $('sum').className=color(c.delta)
  $('sum').textContent=num(c.delta,true)+' USD  ·  '+percent(c)+'  od '+fmt(c.d)
@@ -77,19 +136,25 @@ function render(){
  const issues=[]
  if(Date.now()-feed.stamp>36*3600000||today<back(new Date().toISOString().slice(0,10),0,4))issues.push('Notowania mogą być nieaktualne.')
  if(portfolio.date>new Date(feed.stamp).toISOString().slice(0,10))issues.push('Eksport jest nowszy niż pobrana paczka.')
- if(!fixed&&portfolio.date<today)issues.push('Od '+fmt(portfolio.date)+' przyjmujemy brak transakcji. Zaimportuj nowszy raport, jeśli skład się zmienił.')
+ if((!fixed||c===all)&&portfolio.date<today)issues.push('Od '+fmt(portfolio.date)+' przyjmujemy brak transakcji. Zaimportuj nowszy raport, jeśli skład się zmienił.')
  if(missing.size)issues.push('Niepełne notowania — '+[...missing].join(', ')+'. Brakujące wyceny oznaczono kreską. Nowe symbole dodaj do sekretu SYMBOLS na GitHubie.')
  $('warn').textContent=issues.join(' ')
  $('notes').textContent='Gotówka '+num(balance)+' USD   ·   '+(fixed?'Zmiana cen przy stałej liczbie akcji.':'Przepływy zewnętrzne '+num(c.external,true)+' USD   ·   Zmiana po ich odjęciu '+num(c.delta-c.external,true)+' USD')
  $('periods').replaceChildren(...periods.map((v,i)=>{
   const btn=el('button',labels[i],i===selected?'active':'')
   btn.append(el('b',percent(v),color(v.delta)),el('span',num(v.delta,true)+' USD'))
-  btn.onclick=()=>{selected=i;render()}
+  btn.onclick=()=>{selected=i;render();document.querySelector('.scroll').scrollLeft=0}
   return btn
  }))
+ if(c===all){
+  $('sum').textContent='Wynik netto od '+fmt(c.d)+'  ·  '+num(c.delta,true)+' USD  ·  '+percent(c)+' wpłat'
+  $('notes').textContent='Wpłaty netto '+num(c.net)+' USD   ·   Gotówka '+num(balance)+' USD   ·   Wynik łącznie obejmuje sprzedane akcje i dywidendy. Procent w tabeli liczony względem kosztu zakupów.'
+  $('count').textContent='Wszystkie instrumenty ('+all.rows.length+')'
+  return showLifetime(all.rows)
+ }
  $('count').textContent='Pozycje ('+lines.filter(l=>l.qty).length+' otwartych)'
  const h=el('tr','')
- ;['Instrument','Liczba','Kurs $','Wartość $',...labels].forEach((label,i)=>{
+ ;['Instrument','Liczba','Kurs $','Wartość $',...labels.slice(0,5)].forEach((label,i)=>{
   const th=el('th',label+(sort===i?(dir>0?' ↑':' ↓'):''),i===selected+4?'selected':'')
   th.onclick=()=>{dir=sort===i?-dir:-1;sort=i;render()}
   h.append(th)

@@ -12,7 +12,7 @@ function el(tag,str,css=''){
 }
 let portfolio,initial,feed,feedKey,selected=0,sort=3,dir=-1,timer
 async function decode(name,k){
- const res=await fetch(name+'.bin',{cache:'no-store'})
+ const res=await fetch(name+'.bin'+(name==='start'?'?v='+$('build').textContent:''),{cache:'no-store'})
  if(!res.ok)throw Error('Nie udało się pobrać danych.')
  const raw=new Uint8Array(await res.arrayBuffer())
  const bytes=Uint8Array.from(atob(k),x=>x.charCodeAt(0))
@@ -82,12 +82,12 @@ function compute(p,feed,fixed){
   }
   for(const l of lines){
    const start=opening.get(l.s)??0
-   if(fixed){l.changes.push(change(l.value,start));continue}
+   if(fixed){l.changes.push({...change(l.value,start),start});continue}
    const a=activity.get(l.s)
    // XTB records purchases as negative cash and sales as positive cash.
    const delta=l.value-start+(a?.cash??0)
    const basis=start+(a?.purchases??0)
-   l.changes.push({delta,pct:basis>0?100*delta/basis:NaN})
+   l.changes.push({delta,pct:basis>0?100*delta/basis:NaN,start})
   }
   const transfers=p.flows.filter(([t,,ext])=>ext&&t>d&&t<=p.date)
   const deposits=sum(transfers.map(([,v])=>Math.max(0,v)))
@@ -127,13 +127,77 @@ function lifetime(p,total,lines){
  }
  return {d:first,delta:total-net,pct:deposits>0?(total-net)/deposits*100:NaN,base:0,deposits,withdrawals:deposits-net,rows:[...bySymbol.values()]}
 }
-function resultCell(v){
- const cell=el('td',num(v.delta,true)+' $',color(v.delta))
- cell.append(el('span',percent(v)))
+function components(p,l,v,from){
+ let realized=0,openingCost=0,dividend=0,fees=0,other=0
+ for(const [s,,opened,closed,cost,profit] of p.lots){
+  if(s!==l.s)continue
+  if(closed&&closed>from&&closed<=p.date)realized+=profit
+  if(opened<=from&&(!closed||closed>from))openingCost+=cost
+ }
+ for(const [date,value,external,s,,kind] of p.flows){
+  if(s!==l.s||external||date<=from||date>p.date||kind==='trade')continue
+  if(kind==='dividend')dividend+=value
+  else if(kind==='fee')fees+=value
+  else other+=value
+ }
+ const ending=l.value-(p.positions[l.s]?.cost??0)
+ const opening=(v.start??0)-openingCost
+ return {realized,unrealized:ending-opening,dividend,fees,other,opening,ending}
+}
+function inspectResult(l,v,period,from,today,mode){
+ $('range').textContent=period
+ $('positionName').textContent=l.s+' · '+l.name
+ $('dates').textContent=fmt(from)+' – '+fmt(today)
+ const parts=$('parts')
+ parts.replaceChildren()
+ const signed=n=>num(n,true)+' USD'
+ function add(label,n,sign=true){
+  const row=el('div',label,'line')
+  row.append(el('b',sign?signed(n):num(n)+' USD',sign?color(n):''))
+  parts.append(row)
+ }
+ let note=''
+ if(mode==='fixed'||mode==='open'){
+  add(mode==='fixed'?'Wartość początkowa':'Koszt otwartych partii',mode==='fixed'?v.start:l.cost,false)
+  add('Bieżąca wartość',l.value,false)
+  note=mode==='fixed'?'Symulacja dla stałej liczby akcji. Wybierz historyczny skład, aby zobaczyć rzeczywiste transakcje.':'Wynik tylko dla akcji nadal w portfelu. Pełne rozbicie znajdziesz w kolumnie „Wynik łącznie”.'
+ }else if(!portfolio.detailVersion){
+  note='Ta sesja pochodzi ze starszej wersji. Wczytaj ponownie raport XTB lub odblokuj dane startowe kluczem.'
+ }else{
+  const life=mode==='life'
+  const a=components(portfolio,l,v,life?'':from)
+  add('Wynik zrealizowany',a.realized)
+  add(life?'Wynik niezrealizowany':'Zmiana wyniku niezrealizowanego',a.unrealized)
+  if(!life)parts.append(el('p','Na początku '+signed(a.opening)+' · Na końcu '+signed(a.ending)))
+  add('Dywidendy brutto',a.dividend)
+  add('Podatki i opłaty',a.fees)
+  if(Math.abs(a.other)>.004)add('Inne operacje',a.other)
+  const gap=v.delta-a.realized-a.unrealized-a.dividend-a.fees-a.other
+  if(Math.abs(gap)>.005)add('Różnica względem operacji XTB',gap)
+  note=life?'Wynik obejmuje całą historię instrumentu. Procent liczymy względem sumy zakupów.':'Wynik sprzedaży obejmuje zysk lub stratę od zakupu. Odejmujemy stan niezrealizowany z początku okresu, aby wcześniejszy wynik uwzględnić tylko raz.'
+ }
+ if(!Number.isFinite(v.delta))note='Brakuje kursu potrzebnego do pełnej wyceny. '+note
+ $('explanation').textContent=note
+ $('positionTotal').replaceChildren(el('b','Łącznie'),el('b',signed(v.delta)+' · '+percent(v),color(v.delta)))
+ $('position').showModal()
+}
+function activate(cell,l,v,period,from,today,mode){
+ const button=el('button','','inspect')
+ button.append(...cell.childNodes)
+ button.setAttribute('aria-label',l.s+' · '+period+' · '+num(v.delta,true)+' USD · pokaż składniki')
+ button.onclick=()=>inspectResult(l,v,period,from,today,mode)
+ cell.append(button)
+ cell.onclick=e=>{if(e.target===cell)button.click()}
  return cell
 }
+function resultCell(l,v,today,open=false){
+ const cell=el('td',num(v.delta,true)+' $',color(v.delta))
+ cell.append(el('span',percent(v)))
+ const first=open?portfolio.lots.filter(([s,,,end])=>s===l.s&&!end).map(r=>r[2]).sort()[0]:l.first
+ return activate(cell,l,v,open?'Otwarte partie':'Od początku',first,today,open?'open':'life')
+}
 let lifeSort=1,lifeDir=-1
-function showLifetime(rows){
+function showLifetime(rows,today){
  const header=el('tr','')
  const columns=['Instrument','Wynik łącznie','Otwarte partie','Pierwszy zakup','Wartość $','Koszt otwartych $','Suma zakupów $']
  columns.forEach((name,i)=>{
@@ -153,7 +217,7 @@ function showLifetime(rows){
  $('rows').replaceChildren(...rows.filter(l=>(l.s+' '+l.name).toLowerCase().includes(query)).map(l=>{
   const row=el('tr',''),title=el('td',l.s)
   title.append(el('span',l.name))
-  row.append(title,resultCell(l.profit),l.qty?resultCell(l.open):el('td','—'),el('td',fmt(l.first)),el('td',num(l.value)),el('td',num(l.cost)),el('td',num(l.paid)))
+  row.append(title,resultCell(l,l.profit,today),l.qty?resultCell(l,l.open,today,true):el('td','—'),el('td',fmt(l.first)),el('td',num(l.value)),el('td',num(l.cost)),el('td',num(l.paid)))
   return row
  }))
 }
@@ -200,7 +264,7 @@ function render(){
   $('sum').textContent='Wynik netto od '+fmt(c.d)+'  ·  '+num(c.delta,true)+' USD  ·  '+percent(c)
   $('notes').textContent='Wynik łącznie obejmuje sprzedane akcje i dywidendy. Procent w tabeli liczymy względem kosztu zakupów.'
   $('count').textContent='Wszystkie instrumenty ('+all.rows.length+')'
-  return showLifetime(all.rows)
+  return showLifetime(all.rows,today)
  }
  $('count').textContent='Pozycje ('+lines.filter(l=>l.qty).length+' otwartych)'
  const lifetimeBySymbol=new Map(all.rows.map(l=>[l.s,l]))
@@ -227,7 +291,7 @@ function render(){
    const td=el('td',percent(v),color(v.delta)+(i===selected?' selected':''))
    td.append(el('span',num(v.delta,true)+' $'))
    td.title=periods[i]===all?'Od pierwszego zakupu · '+fmt(v.first):fmt(periods[i].d)
-   row.append(td)
+   row.append(activate(td,l,v,labels[i],periods[i]===all?v.first:periods[i].d,today,periods[i]===all?'life':fixed?'fixed':'actual'))
   })
   return row
  }))
@@ -242,6 +306,7 @@ function forget(){
  try{history.replaceState(null,'')}catch{}
 }
 function lock(){
+ $('position').close()
  feedKey=null
  $('dash').hidden=true
  forget()
@@ -330,6 +395,7 @@ addEventListener('pagehide',()=>{$('dash').hidden=true})
 addEventListener('pageshow',e=>{if(e.persisted)lock()})
 document.addEventListener('visibilitychange',checkExpiry)
 for(const ev of ['pointerdown','keydown','wheel','touchstart'])addEventListener(ev,idle)
+$('closePosition').onclick=()=>$('position').close()
 $('unlock').onclick=()=>$('key').click()
 $('upload').onclick=()=>$('file').click()
 $('lock').onclick=lock

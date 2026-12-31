@@ -70,7 +70,7 @@ async function readXtb(file){
    const a=positions[s]??={name:r[1],qty:0,value:0,cost:0}
    a.cost+=+r[6]-Number(r[13])
    a.qty+=+r[5];a.value+=+r[6]
-  }else if(r[4]==='BUY')lots.push([s,+r[5],day(r[9]),null])
+  }else if(r[4]==='BUY')lots.push([s,+r[5],day(r[9]),null,money(r[6])-money(r[13])])
   else throw Error('Nieobsługiwany typ pozycji.')
  }
  for(const [s,a] of Object.entries(positions)){
@@ -80,13 +80,18 @@ async function readXtb(file){
  for(const r of body(closed,'Ticker',1)){
   if(r[0]==='Profit/loss'&&!r[1])continue
   if(r[3]!=='BUY'||!(r[4]>0))throw Error('Inny format historii pozycji.')
-  lots.push([r[1],+r[4],day(r[6]),day(r[8])])
+  lots.push([r[1],+r[4],day(r[6]),day(r[8]),money(r[12]),money(r[11])])
+ }
+ function money(value){
+  if(value==null||value===''||!Number.isFinite(+value))throw Error('Brak kwoty w historii pozycji XTB.')
+  return +value
  }
  for(const r of body(cash,'Amount',5)){
   if(!Number.isFinite(+r[5]))throw Error('Błędna operacja.')
-  flows.push([day(r[4]),+r[5],/deposit|withdrawal/i.test(r[0]),r[2]||null,/purchase/i.test(r[0])])
+  const kind=/purchase|sale/i.test(r[0])?'trade':/tax|duty|fee|commission/i.test(r[0])?'fee':/dividend/i.test(r[0])?'dividend':'other'
+  flows.push([day(r[4]),+r[5],/deposit|withdrawal/i.test(r[0]),r[2]||null,/purchase/i.test(r[0]),kind])
  }
  const balance=+cash.find(r=>r[0]==='Total')?.[5]
  if(!(Math.abs(flows.reduce((v,f)=>v+f[1],0)-balance)<.01))throw Error('Niezgodne saldo operacji.')
- return {date,positions,lots,flows}
+ return {date,positions,lots,flows,detailVersion:1}
 }

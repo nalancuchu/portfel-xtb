@@ -22,7 +22,14 @@
 <hr><div id="breakdown"></div><p id="method"></p>
 </details></section>
 <div class="line"><h3 id="count"></h3><input type="search" id="search" placeholder="Szukaj spółki" aria-label="Szukaj spółki"></div>
+<p>Kliknij kwotę lub procent wyniku, aby zobaczyć jego składniki.</p>
 <div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<dialog id="position" aria-labelledby="positionName">
+<div class="line"><small id="range"></small><button id="closePosition" aria-label="Zamknij szczegóły">✕</button></div>
+<h3 id="positionName"></h3><p id="dates"></p>
+<div id="parts"></div><div class="line" id="positionTotal"></div>
+<p id="explanation"></p>
+</dialog>
 <details><summary>Jak liczymy zmiany i odświeżamy dane?</summary>
 <p>„Od początku” pokazuje wynik całego rachunku po odjęciu wpłat netto. Procent to wynik podzielony przez sumę wpłat. W tabeli wynik spółki obejmuje wszystkie zakupy i sprzedaże, bieżącą wartość oraz przypisane do niej dywidendy, podatki i opłaty. Procent odnosimy do sumy zakupów. Odsetki od gotówki wchodzą tylko do wyniku rachunku. To proste proporcje bez uwzględnienia czasu inwestycji.</p>
 <p>„Otwarte partie” pokazują osobno wynik na nadal posiadanych akcjach względem ich kosztu według XTB, bez dywidend i sprzedanych partii. Pełny wynik wymaga eksportu od pierwszej wpłaty.</p>

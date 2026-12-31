@@ -27,3 +27,19 @@ for(const [i,period] of result.periods.entries()){
  assert.equal(period.delta,26,'Exclude deposits and withdrawals')
 }
 assert.equal(compute(p,feed,true).periods[4].delta,0)
+const components=vm.runInNewContext(source.split('function render(')[0]+'\ncomponents')
+// Two shares bought for 60 each, one sold for 130, one new share bought at 100.
+const history={
+ date:d,positions:{'A.US':{cost:160}},
+ lots:[['A.US',1,days[0],d,60,70],['A.US',1,days[0],null,60],['A.US',1,d,null,100]],
+ flows:[[days[0],-120,false,'A.US',true,'trade'],[d,130,false,'A.US',false,'trade'],
+ [d,-100,false,'A.US',true,'trade'],[d,5,false,'A.US',false,'dividend'],[d,-1,false,'A.US',false,'fee']]
+}
+const line=compute(history,feed,false).lines[0]
+const parts=components(history,line,line.changes[0],days.at(-2))
+assert.equal(parts.realized,70)
+assert.equal(parts.unrealized,-40)
+assert.equal(parts.dividend,5)
+assert.equal(parts.fees,-1)
+assert.equal(line.changes[0].delta,34)
+assert.equal(components(history,line,{},'').unrealized,40)

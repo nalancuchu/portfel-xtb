@@ -354,7 +354,25 @@ $('file').onchange=async e=>{
   await saveSession()
  }catch(err){portfolio=prev;render();$('error').textContent='Import odrzucony. '+err.message}
 }
+async function checkBuild(){
+ try{
+  const res=await fetch('build.txt?t='+Date.now(),{cache:'no-store'})
+  if(!res.ok)return
+  const next=(await res.text()).trim()
+  if(!/^[a-f0-9]{8}$/.test(next)||next===$('build').textContent)return
+  $('update').hidden=false
+  $('update').onclick=()=>{
+   const url=new URL(location.href)
+   url.searchParams.set('v',next)
+   history.replaceState(history.state,'',url)
+   location.reload()
+  }
+ }catch{/* Keep the current version available when offline. */}
+}
+checkBuild()
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBuild()})
 $('reload').onclick=async()=>{
+ checkBuild()
  try{feed=await decode('prices',feedKey);render();$('error').textContent=''}
  catch{$('error').textContent='Nie udało się odświeżyć notowań.'}
 }

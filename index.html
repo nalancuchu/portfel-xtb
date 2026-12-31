@@ -2,9 +2,10 @@
 <html lang="pl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Saldo · Mój portfel</title><link rel="stylesheet" href="style.css">
-<script defer src="import.js"></script><script defer src="app.js"></script></head>
-<body><header><strong><i>◒</i> Saldo</strong><small>PORTFEL &nbsp; / &nbsp; USD</small><button id="lock" hidden>Zablokuj</button></header>
+<title>Saldo · Mój portfel</title><link rel="stylesheet" href="style.css?v=__BUILD__">
+<script defer src="import.js?v=__BUILD__"></script><script defer src="app.js?v=__BUILD__"></script></head>
+<body><header><strong><i>◒</i> Saldo</strong><small>USD · Wersja <span id="build">__BUILD__</span></small><button id="lock" hidden>Zablokuj</button></header>
+<div class="line"><button class="primary" id="update" hidden>Wczytaj nową wersję aplikacji</button></div>
 <main><div id="gate">
 <svg viewBox="0 0 360 112" aria-hidden="true"><g fill="none" stroke="#61ddae" stroke-width="2"><path d="M0 94 48 72 77 80 119 51 149 64 198 25 245 46 298 11 360 30"/><path opacity=".4" d="M0 99 48 86 77 95 119 70 149 84 198 50 245 65 298 38 360 55"/><path opacity=".2" d="M0 106 48 96 77 107 119 90 149 100 198 76 245 87 298 62 360 77"/></g></svg>
 <small>PRYWATNY DOSTĘP</small><h1>Twój portfel</h1>

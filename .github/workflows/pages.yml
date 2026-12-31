@@ -24,7 +24,14 @@ jobs:
           SYMBOLS: ${{ secrets.SYMBOLS }}
           FEED_KEY: ${{ secrets.FEED_KEY }}
         run: node quotes.mjs
-      - run: mkdir site && cp index.html style.css app.js import.js start.bin prices.bin site/
+      - name: Przygotuj wersję aplikacji
+        run: |
+          node positions.test.cjs
+          mkdir site
+          cp style.css app.js import.js start.bin prices.bin site/
+          version="${GITHUB_SHA:0:8}"
+          sed "s/__BUILD__/$version/g" index.html > site/index.html
+          echo "$version" > site/build.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

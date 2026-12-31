@@ -52,7 +52,7 @@ function compute(p,feed,fixed){
   }
   return a
  }
- const cash=(d,external=false)=>sum(p.flows.filter(([t,,ext])=>t<=d&&(!external||ext)).map(f=>f[1]))
+ const cash=d=>sum(p.flows.filter(([t])=>t<=d).map(f=>f[1]))
  const balance=cash(p.date)
  const now=amounts(p.date)
  const lines=Object.entries(now).map(([s,qty])=>({s,name:p.positions[s]?.name||s,qty,px:price(s,today),value:qty*price(s,today),changes:[]}))
@@ -62,7 +62,15 @@ function compute(p,feed,fixed){
   const past=amounts(d)
   const base=(fixed?balance:cash(d))+sum(Object.entries(past).map(([s,n])=>n*price(s,d)))
   for(const l of lines)l.changes.push(change(l.value,past[l.s]?past[l.s]*price(l.s,d):0))
-  return {...change(total,base),d,base,external:fixed?0:cash(p.date,true)-cash(d,true)}
+  const transfers=p.flows.filter(([t,,ext])=>ext&&t>d&&t<=p.date)
+  const deposits=sum(transfers.map(([,v])=>Math.max(0,v)))
+  const withdrawals=sum(transfers.map(([,v])=>Math.max(0,-v)))
+  if(fixed)return {...change(total,base),d,base,deposits,withdrawals}
+  const delta=total-base-deposits+withdrawals
+  // Modified Dietz, with transfers booked at the end of each UTC day.
+  const end=Date.parse(today>p.date?today:p.date)
+  const capital=base+sum(transfers.map(([t,v])=>v*(end-Date.parse(t))/(end-Date.parse(d))))
+  return {delta,pct:capital>0?100*delta/capital:NaN,d,base,deposits,withdrawals}
  })
  return {today,lines,total,periods,balance,missing}
 }
@@ -90,7 +98,7 @@ function lifetime(p,total,lines){
   l.open=change(l.value,l.cost)
   l.profit=change(l.value+l.cash+l.paid,l.paid)
  }
- return {d:first,delta:total-net,pct:deposits>0?(total-net)/deposits*100:NaN,net,deposits,rows:[...bySymbol.values()]}
+ return {d:first,delta:total-net,pct:deposits>0?(total-net)/deposits*100:NaN,base:0,deposits,withdrawals:deposits-net,rows:[...bySymbol.values()]}
 }
 function resultCell(v){
  const cell=el('td',num(v.delta,true)+' $',color(v.delta))
@@ -139,16 +147,30 @@ function render(){
  if((!fixed||c===all)&&portfolio.date<today)issues.push('Od '+fmt(portfolio.date)+' przyjmujemy brak transakcji. Zaimportuj nowszy raport, jeśli skład się zmienił.')
  if(missing.size)issues.push('Niepełne notowania — '+[...missing].join(', ')+'. Brakujące wyceny oznaczono kreską. Nowe symbole dodaj do sekretu SYMBOLS na GitHubie.')
  $('warn').textContent=issues.join(' ')
- $('notes').textContent='Gotówka '+num(balance)+' USD   ·   '+(fixed?'Zmiana cen przy stałej liczbie akcji.':'Przepływy zewnętrzne '+num(c.external,true)+' USD   ·   Zmiana po ich odjęciu '+num(c.delta-c.external,true)+' USD')
+ const simulation=fixed&&c!==all
+ $('notes').textContent=simulation?'Zmiana cen przy stałej liczbie akcji.':'Wynik netto za wybrany okres.'
+ const items=[
+  [simulation?'Początkowa wartość stałego składu':'Wartość początkowa',c.base],
+  ['Wpłaty',c.deposits],['Wypłaty',c.withdrawals],
+  ['Gotówka na rachunku',balance],
+  [simulation?'Zmiana cen':'Zysk / strata',c.delta]
+ ]
+ $('breakdown').replaceChildren(...items.map(([label,amount])=>{
+  const line=el('div',label,'line')
+  line.append(el('b',num(amount)+' USD'))
+  return line
+ }))
+ $('method').textContent=simulation?'Wpłaty i wypłaty są pokazane informacyjnie. W symulacji saldo gotówki pozostaje stałe.':
+  'Od zmiany wartości rachunku odejmujemy wpłaty i dodajemy wypłaty. '+(c===all?'Procent liczymy względem sumy wpłat.':'Procent liczymy metodą zmodyfikowanego Dietza. Każdy przepływ ważymy czasem od końca dnia operacji do końca okresu.')
  $('periods').replaceChildren(...periods.map((v,i)=>{
   const btn=el('button',labels[i],i===selected?'active':'')
   btn.append(el('b',percent(v),color(v.delta)),el('span',num(v.delta,true)+' USD'))
-  btn.onclick=()=>{selected=i;render();document.querySelector('.scroll').scrollLeft=0}
+  btn.onclick=()=>{selected=i;$('details').open=false;render();document.querySelector('.scroll').scrollLeft=0}
   return btn
  }))
  if(c===all){
-  $('sum').textContent='Wynik netto od '+fmt(c.d)+'  ·  '+num(c.delta,true)+' USD  ·  '+percent(c)+' wpłat'
-  $('notes').textContent='Wpłaty netto '+num(c.net)+' USD   ·   Gotówka '+num(balance)+' USD   ·   Wynik łącznie obejmuje sprzedane akcje i dywidendy. Procent w tabeli liczony względem kosztu zakupów.'
+  $('sum').textContent='Wynik netto od '+fmt(c.d)+'  ·  '+num(c.delta,true)+' USD  ·  '+percent(c)
+  $('notes').textContent='Wynik łącznie obejmuje sprzedane akcje i dywidendy. Procent w tabeli liczymy względem kosztu zakupów.'
   $('count').textContent='Wszystkie instrumenty ('+all.rows.length+')'
   return showLifetime(all.rows)
  }

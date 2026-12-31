@@ -57,11 +57,38 @@ function compute(p,feed,fixed){
  const now=amounts(p.date)
  const lines=Object.entries(now).map(([s,qty])=>({s,name:p.positions[s]?.name||s,qty,px:price(s,today),value:qty*price(s,today),changes:[]}))
  const total=balance+sum(lines.map(l=>l.value))
- if(!fixed)for(const s of new Set(dates.flatMap(d=>Object.keys(amounts(d)))))if(!now[s])lines.push({s,name:'Sprzedane',qty:0,px:NaN,value:0,changes:[]})
+ const bySymbol=new Map(lines.map(l=>[l.s,l]))
+ function includeClosed(s){
+  if(bySymbol.has(s))return
+  const line={s,name:'Sprzedane',qty:0,px:NaN,value:0,changes:[]}
+  bySymbol.set(s,line)
+  lines.push(line)
+ }
+ if(!fixed){
+  for(const [s,,start,end] of p.lots)if(start<=p.date&&end>dates[4])includeClosed(s)
+  for(const [t,,external,s] of p.flows)if(s&&!external&&t>dates[4]&&t<=p.date)includeClosed(s)
+ }
  const periods=dates.map(d=>{
   const past=amounts(d)
-  const base=(fixed?balance:cash(d))+sum(Object.entries(past).map(([s,n])=>n*price(s,d)))
-  for(const l of lines)l.changes.push(change(l.value,past[l.s]?past[l.s]*price(l.s,d):0))
+  const opening=new Map(Object.entries(past).map(([s,n])=>[s,n*price(s,d)]))
+  const base=(fixed?balance:cash(d))+sum([...opening.values()])
+  const activity=new Map()
+  if(!fixed)for(const [t,v,external,s,buy] of p.flows){
+   if(!s||external||t<=d||t>p.date)continue
+   const a=activity.get(s)??{cash:0,purchases:0}
+   a.cash+=v
+   if(buy)a.purchases-=v
+   activity.set(s,a)
+  }
+  for(const l of lines){
+   const start=opening.get(l.s)??0
+   if(fixed){l.changes.push(change(l.value,start));continue}
+   const a=activity.get(l.s)
+   // XTB records purchases as negative cash and sales as positive cash.
+   const delta=l.value-start+(a?.cash??0)
+   const basis=start+(a?.purchases??0)
+   l.changes.push({delta,pct:basis>0?100*delta/basis:NaN})
+  }
   const transfers=p.flows.filter(([t,,ext])=>ext&&t>d&&t<=p.date)
   const deposits=sum(transfers.map(([,v])=>Math.max(0,v)))
   const withdrawals=sum(transfers.map(([,v])=>Math.max(0,-v)))

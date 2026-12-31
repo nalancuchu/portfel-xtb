@@ -176,9 +176,15 @@ function render(){
   return showLifetime(all.rows)
  }
  $('count').textContent='Pozycje ('+lines.filter(l=>l.qty).length+' otwartych)'
+ const lifetimeBySymbol=new Map(all.rows.map(l=>[l.s,l]))
+ for(const line of lines){
+  const entry=lifetimeBySymbol.get(line.s)
+  line.changes.push({...entry?.profit,first:entry?.first})
+ }
  const h=el('tr','')
- ;['Instrument','Liczba','Kurs $','Wartość $',...labels.slice(0,5)].forEach((label,i)=>{
+ ;['Instrument','Liczba','Kurs $','Wartość $',...labels].forEach((label,i)=>{
   const th=el('th',label+(sort===i?(dir>0?' ↑':' ↓'):''),i===selected+4?'selected':'')
+  if(i===labels.length+3)th.title='Łączny wynik od pierwszego zakupu, w tym sprzedaże, dywidendy, podatki i opłaty. Sortuj według wyniku w USD.'
   th.onclick=()=>{dir=sort===i?-dir:-1;sort=i;render()}
   h.append(th)
  })
@@ -193,7 +199,7 @@ function render(){
   l.changes.forEach((v,i)=>{
    const td=el('td',percent(v),color(v.delta)+(i===selected?' selected':''))
    td.append(el('span',num(v.delta,true)+' $'))
-   td.title=fmt(periods[i].d)
+   td.title=periods[i]===all?'Od pierwszego zakupu · '+fmt(v.first):fmt(periods[i].d)
    row.append(td)
   })
   return row
